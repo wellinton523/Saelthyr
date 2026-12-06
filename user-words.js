@@ -72,6 +72,13 @@
     return keys;
   }
 
+  function morphKeys(w) {
+    const T = window.SaelthyrTranslator;
+    if (T && typeof T.lemmaKeys === "function") return T.lemmaKeys(w);
+    if (w.length > 3 && /[^s]s$/.test(w)) return [w.slice(0, -1)];
+    return [];
+  }
+
   function ptKeys(s) {
     const keys = new Set();
     String(s || "").split(/\s*\/\s*|\s*;\s*/).forEach((part) => {
@@ -80,16 +87,17 @@
       const add = (w) => {
         if (!w) return;
         keys.add(w);
-        if (w.length > 3 && /[^s]s$/.test(w)) keys.add(w.slice(0, -1));
+        morphKeys(w).forEach((m) => keys.add(m));
       };
       add(k);
       if (k.includes(" ")) {
         const parts = k.split(" ");
         const last = parts[parts.length - 1];
-        if (last.length > 3 && /[^s]s$/.test(last)) {
-          parts[parts.length - 1] = last.slice(0, -1);
-          keys.add(parts.join(" "));
-        }
+        morphKeys(last).forEach((m) => {
+          const copy = parts.slice();
+          copy[copy.length - 1] = m;
+          keys.add(copy.join(" "));
+        });
       }
     });
     return keys;
@@ -405,7 +413,7 @@
       html += `<section class="uw-alert"><h3>A grafia em Saelthyr já existe</h3><p>Não dá para gravar outra palavra com a mesma forma (maiúsculas, acentos e o plural -im contam como a mesma).</p>${hitList(report.exact)}</section>`;
     }
     if (report.pt.length) {
-      html += `<section class="uw-alert uw-warn"><h3>Esse português já tem tradução</h3><p>Há uma palavra Saelthyr para esse sentido (também no plural -s).</p>${hitList(report.pt)}</section>`;
+      html += `<section class="uw-alert uw-warn"><h3>Esse português já tem tradução</h3><p>Há uma palavra Saelthyr para esse sentido (também no plural ou no feminino).</p>${hitList(report.pt)}</section>`;
     }
     if (report.near.length) {
       const shown = report.near.filter((e) => !report.pt.some((p) => p.saelthyr === e.saelthyr && p.pt === e.pt && p.origin === e.origin));

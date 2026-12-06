@@ -152,16 +152,132 @@
     return out;
   }
 
-  function singular(k) {
+  /* Pronomes e determinantes fechados: a flexão deles já está no léxico ou nas tabelas.
+     "ela" não vira "elo"; "aquela" vai para "aquele", não para "aquelo". */
+  const GENDER_SKIP = new Set([
+    "ela", "elas", "dela", "delas", "nele", "nela", "neles", "nelas",
+    "essa", "essas", "este", "esta", "estes", "estas",
+    "esse", "esses", "isso", "isto",
+    "uma", "umas", "minha", "minhas", "tua", "tuas", "sua", "suas",
+    "nossa", "nossas", "vossa", "vossas",
+  ]);
+  /* Adjetivo, advérbio, verbo, pronome e partícula não levam -im. O resto é nome. */
+  const NO_PLURAL_CAT = new Set(["adjetivos", "adverbios", "verbos", "particulas", "frases"]);
+
+  function pushUnique(arr, w) {
+    if (w && w.length >= 3 && arr.indexOf(w) < 0) arr.push(w);
+  }
+
+  /* Padrões que não são um simples -s/-es: vencem um palpite de verbo (cães não é cair). */
+  function strongPluralForms(k) {
     const c = [];
-    if (/oes$/.test(k)) c.push(k.replace(/oes$/, "ao"));
-    if (/aes$/.test(k)) c.push(k.replace(/aes$/, "ao"));
-    if (/ais$/.test(k)) c.push(k.replace(/ais$/, "al"));
-    if (/eis$/.test(k)) c.push(k.replace(/eis$/, "el"));
-    if (/ns$/.test(k)) c.push(k.replace(/ns$/, "m"));
-    if (/(r|z|s)es$/.test(k)) c.push(k.replace(/es$/, ""));
-    if (/s$/.test(k)) c.push(k.replace(/s$/, ""));
+    if (!k || k.length < 4 || k.indexOf(" ") >= 0) return c;
+    if (/oes$/.test(k)) pushUnique(c, k.replace(/oes$/, "ao"));
+    if (/aes$/.test(k)) pushUnique(c, k.replace(/aes$/, "ao"));
+    if (/aos$/.test(k)) pushUnique(c, k.replace(/aos$/, "ao"));
+    if (/ais$/.test(k)) pushUnique(c, k.replace(/ais$/, "al"));
+    if (/eis$/.test(k)) pushUnique(c, k.replace(/eis$/, "el"));
+    if (/ois$/.test(k)) pushUnique(c, k.replace(/ois$/, "ol"));
+    if (/uis$/.test(k)) pushUnique(c, k.replace(/uis$/, "ul"));
+    if (/[^aeiou]is$/.test(k)) pushUnique(c, k.replace(/is$/, "il"));
+    if (/ns$/.test(k)) pushUnique(c, k.replace(/ns$/, "m"));
+    if (/(r|z|s)es$/.test(k)) pushUnique(c, k.slice(0, -2));
     return c;
+  }
+
+  /* k já está sem acento e em minúsculas. Devolve radicais, do mais específico ao -s solto. */
+  function pluralForms(k) {
+    const c = strongPluralForms(k).slice();
+    if (!k || k.length < 4 || k.indexOf(" ") >= 0) return c;
+    if (/es$/.test(k)) pushUnique(c, k.slice(0, -2));
+    if (/s$/.test(k) && !/ss$/.test(k)) pushUnique(c, k.slice(0, -1));
+    return c;
+  }
+
+  function genderForms(k) {
+    const c = [];
+    if (!k || k.length < 4 || k.indexOf(" ") >= 0 || GENDER_SKIP.has(k)) return c;
+    if (k === "aquela") { pushUnique(c, "aquele"); return c; }
+    if (k === "aquelas") { pushUnique(c, "aquele"); pushUnique(c, "aqueles"); return c; }
+    if (k.length >= 6 && /ora$/.test(k)) pushUnique(c, k.slice(0, -3) + "or");
+    if (k.length >= 6 && /esa$/.test(k)) pushUnique(c, k.slice(0, -1));
+    if (k.length >= 5 && /as$/.test(k)) pushUnique(c, k.slice(0, -2) + "os");
+    if (k.length >= 5 && /a$/.test(k)) pushUnique(c, k.slice(0, -1) + "o");
+    return c;
+  }
+
+  /* Cadeia curta: plural, feminino, e os dois juntos (-as → -os → -o, -as → -a → -o). */
+  function lemmaCandidates(k) {
+    const out = [];
+    const seen = new Set();
+    function add(key, plural, gender, steps) {
+      if (!key || key === k || key.length < 3) return;
+      const id = key + "\0" + (plural ? 1 : 0) + (gender ? 1 : 0);
+      if (seen.has(id)) return;
+      seen.add(id);
+      out.push({ key: key, plural: !!plural, gender: !!gender, steps: steps });
+    }
+    const srcPlural = pluralForms(k).length > 0;
+    pluralForms(k).forEach((p) => add(p, true, false, 1));
+    genderForms(k).forEach((g) => add(g, srcPlural, true, 1));
+    pluralForms(k).forEach((p) => genderForms(p).forEach((g) => add(g, true, true, 2)));
+    genderForms(k).forEach((g) => pluralForms(g).forEach((p) => add(p, true, true, 2)));
+    return out;
+  }
+
+  function lemmaKeys(word) {
+    const k = strip(word);
+    const keys = [];
+    lemmaCandidates(k).forEach((c) => { if (keys.indexOf(c.key) < 0) keys.push(c.key); });
+    return keys;
+  }
+
+  function nounPlural(entry) {
+    return !!(entry && entry.category && !NO_PLURAL_CAT.has(entry.category));
+  }
+
+  function withNounPlural(sael, entry, plural) {
+    const s = String(sael || "").replace(/[.!?]+$/, "");
+    if (!plural || !nounPlural(entry) || /\s/.test(s) || /im$/i.test(s)) return s;
+    return s + "im";
+  }
+
+  function inferNote(entry, cand) {
+    const tags = [];
+    if (cand.gender) tags.push("feminino");
+    if (cand.plural) tags.push("plural");
+    return "de: " + firstPT(entry) + (tags.length ? " (" + tags.join(", ") + ")" : "");
+  }
+
+  /* Prefere o radical (sem -im) e, entre eles, a menor cadeia (professora antes de professor). */
+  function resolveMorph(k) {
+    if (!k || k.length < 4 || !PT2S) return null;
+    const hits = [];
+    lemmaCandidates(k).forEach((c) => {
+      const h = PT2S.get(c.key);
+      if (!h || !h.entry) return;
+      if (h.entry.category === "verbos" || h.entry.category === "frases") return;
+      hits.push({ h: h, plural: c.plural, gender: c.gender, steps: c.steps, key: c.key });
+    });
+    if (!hits.length) return null;
+    hits.sort((a, b) => {
+      const aIm = /im$/i.test(a.h.sael) ? 1 : 0;
+      const bIm = /im$/i.test(b.h.sael) ? 1 : 0;
+      if (aIm !== bIm) return aIm - bIm;
+      return a.steps - b.steps;
+    });
+    return hits[0];
+  }
+
+  /* onlyStrong: se a lista não for nula, aceita o padrão forte ou uma classe que não flexiona
+     (demonstrativo, adjetivo), para o palpite verbal não engolir "estas" nem "essas". */
+  function morphItem(raw, morph, onlyStrong) {
+    if (!morph) return null;
+    const cat = morph.h.entry && morph.h.entry.category;
+    const closed = cat === "particulas" || cat === "adjetivos" || cat === "adverbios";
+    if (onlyStrong && onlyStrong.indexOf(morph.key) < 0 && !closed) return null;
+    const sael = withNounPlural(morph.h.sael, morph.h.entry, morph.plural);
+    return { n: 1, item: { kind: "word", sael: sael, src: raw, entry: morph.h.entry, plural: morph.plural, infer: { note: inferNote(morph.h.entry, morph) } } };
   }
 
   function verbLookup(k) {
@@ -224,14 +340,12 @@
     const exact = PT2S.get(k);
     if (exact && exact.entry.category !== "verbos") return { n: 1, item: { kind: "word", sael: exact.sael, src: t.raw, entry: exact.entry } };
     if (exact) return { n: 1, item: { kind: "verb", sael: exact.sael, tense: "p", form: "inf", src: t.raw, entry: exact.entry } };
+    const early = morphItem(t.raw, resolveMorph(k), strongPluralForms(k));
+    if (early) return early;
     const vb = verbLookup(k);
     if (vb) return { n: 1, item: { kind: "verb", sael: vb.entry.saelthyr, tense: vb.tense, form: vb.form, src: t.raw, entry: vb.entry } };
-    for (const sg of singular(k)) {
-      const h = PT2S.get(sg);
-      if (h && !/\s/.test(h.sael) && !/im$/.test(h.sael) && h.entry.category !== "verbos" && h.entry.category !== "particulas") {
-        return { n: 1, item: { kind: "word", sael: h.sael + "im", src: t.raw, entry: h.entry, plural: true } };
-      }
-    }
+    const late = morphItem(t.raw, resolveMorph(k), null);
+    if (late) return late;
     if (/^\d+$/.test(k)) return { n: 1, item: { kind: "word", sael: numToSael(k), src: t.raw } };
     return { n: 1, item: { kind: "unknown", sael: t.raw, src: t.raw } };
   }
@@ -375,7 +489,10 @@
   function lookupS(k) {
     let e = S2PT.get(k);
     if (e) return { entry: e, plural: false };
-    if (/im$/.test(k) && k.length > 3) { e = S2PT.get(k.slice(0, -2)); if (e) return { entry: e, plural: true }; }
+    if (/im$/i.test(k) && k.length > 3) {
+      e = S2PT.get(k.slice(0, -2));
+      if (e && nounPlural(e)) return { entry: e, plural: true, inferred: true };
+    }
     return null;
   }
 
@@ -424,12 +541,20 @@
         const e = hit.entry;
         let pt = firstPT(e);
         if (k === "ryn") pt = "você";
+        let infer = null;
         if (e.category === "verbos" || k === "essyr" || k === "haveth") {
           pt = conjugate(e.pt.split(/\s*\/\s*/).length > 1 && /ser/.test(e.pt) ? "ser / estar" : firstPT(e), tense || "p", person);
-        } else if (hit.plural) pt = pluralPT(pt);
+        } else if (hit.plural) {
+          const base = pt;
+          pt = pluralPT(base);
+          infer = { note: "de: " + base + " (plural)" };
+        } else if (/im$/i.test(k) && e.notes && /plural de/i.test(e.notes)) {
+          const stem = S2PT.get(k.slice(0, -2));
+          if (stem) infer = { note: "de: " + firstPT(stem) + " (plural)" };
+        }
         if (neg) pt = "não " + pt;
         if (person == null && PERSON[k] == null && !(e.category === "verbos") && e.category !== "particulas") person = hit.plural || /im$/.test(k) ? 4 : 2;
-        out.push({ kind: "word", pt, sael: t.raw, entry: e, gloss: pt });
+        out.push({ kind: "word", pt, sael: t.raw, entry: e, gloss: pt, infer });
         tense = null; neg = false;
       }
       if (sawKae && !out.some((o) => o.pt === "?")) out.push({ kind: "punct", pt: "?", sael: "" });
@@ -466,12 +591,14 @@
     return s.trim();
   }
 
-  function block(sael, gloss, entry, unknown, plain) {
+  function block(sael, gloss, entry, unknown, plain, infer) {
     const cr = A.toCruor(sael);
-    return `<span class="tr-w${unknown ? " tr-unknown" : ""}" tabindex="0" data-e="${regEntry(entry)}" data-word="${esc(unknown && plain ? plain : sael)}"${unknown ? ' title="não está no léxico — clique para acrescentar"' : ""}>
+    const note = infer && infer.note ? infer.note : "";
+    const title = unknown ? "não está no léxico — clique para acrescentar" : note;
+    return `<span class="tr-w${unknown ? " tr-unknown" : ""}${note ? " tr-inferred" : ""}" tabindex="0" data-e="${regEntry(entry)}" data-word="${esc(unknown && plain ? plain : sael)}"${title ? ` title="${esc(title)}"` : ""}${note ? ` data-infer="${esc(note)}"` : ""}>
       <span class="tr-w-sael">${esc(sael)}</span>
       <span class="cruor tr-w-cruor" aria-hidden="true">${esc(cr || "\u00a0")}</span>
-      <span class="tr-w-gloss">${esc(unknown ? "não está no léxico" : gloss || "\u00a0")}</span></span>`;
+      <span class="tr-w-gloss">${esc(unknown ? "não está no léxico" : gloss || "\u00a0")}</span>${note ? `<span class="tr-w-infer">${esc(note)}</span>` : ""}</span>`;
   }
 
   function renderLayersPT2S(lines) {
@@ -505,14 +632,14 @@
           return block(bare, g, h ? h.entry : o.entry, false);
         }).join("");
       }
-      return block(o.sael, o.src, o.entry, o.kind === "unknown", o.plain);
+      return block(o.sael, o.src, o.entry, o.kind === "unknown", o.plain, o.infer);
     }).join("")}</div>`).join("");
   }
   function renderLayersS2PT(lines) {
     return lines.map((items) => `<div class="tr-line">${items.map((o) => {
       if (o.kind === "punct") return o.sael ? `<span class="tr-p">${esc(o.sael)}</span>` : "";
       if (!o.sael) return "";
-      return block(o.sael, o.gloss || o.pt, o.entry, o.kind === "unknown");
+      return block(o.sael, o.gloss || o.pt, o.entry, o.kind === "unknown", null, o.infer);
     }).join("")}</div>`).join("");
   }
   function renderPTOut(lines) {
@@ -521,9 +648,10 @@
       items.forEach((o) => {
         if (!o.pt) return;
         const tight = o.kind === "punct" && /^[.,!?;:)\]…]$/.test(o.pt);
+        const note = o.infer && o.infer.note ? o.infer.note : "";
         const html = o.kind === "unknown"
           ? `<span class="tr-unknown tr-inline" tabindex="0" title="não está no léxico — clique para acrescentar" data-word="${esc(o.plain || o.pt)}">${esc(o.pt)}</span>`
-          : o.entry ? `<span class="tr-inline tr-hover" tabindex="0" data-e="${regEntry(o.entry)}" data-word="${esc(o.sael)}">${esc(o.pt)}</span>` : esc(o.pt);
+          : o.entry ? `<span class="tr-inline tr-hover${note ? " tr-inferred" : ""}" tabindex="0" data-e="${regEntry(o.entry)}" data-word="${esc(o.sael)}"${note ? ` title="${esc(note)}" data-infer="${esc(note)}"` : ""}>${esc(o.pt)}</span>` : esc(o.pt);
         parts.push((parts.length && !tight ? " " : "") + html); prev = o.pt;
       });
       return `<div class="tr-line-pt">${parts.join("") || "&nbsp;"}</div>`;
@@ -604,10 +732,12 @@
     const e = el.dataset.e !== "" && el.dataset.e != null ? ENTRY_REG[+el.dataset.e] : null;
     const word = el.dataset.word || "";
     const unknown = el.classList.contains("tr-unknown");
+    const infer = el.dataset.infer || "";
+    const inferHtml = infer ? `<div class="tr-pop-note">${esc(infer)}</div>` : "";
     pop.innerHTML = unknown
       ? `<div class="tr-pop-head">${esc(word)}</div><div class="tr-pop-pt">não está no léxico</div><button type="button" class="tr-mini" data-add-word="${esc(word)}">Adicionar ao léxico</button>`
-      : e ? `<div class="tr-pop-head">${esc(e.saelthyr)}</div><div class="cruor tr-pop-cruor">${esc(A.toCruor(e.saelthyr))}</div><div class="tr-pop-pt">${esc(e.pt)}</div>${e.notes ? `<div class="tr-pop-note">${esc(e.notes)}</div>` : ""}<button type="button" class="tr-mini" data-dict="${esc(e.saelthyr)}">Abrir no Dicionário</button>`
-      : `<div class="tr-pop-head">${esc(word)}</div><div class="tr-pop-pt">regra gramatical</div>`;
+      : e ? `<div class="tr-pop-head">${esc(e.saelthyr)}</div><div class="cruor tr-pop-cruor">${esc(A.toCruor(e.saelthyr))}</div><div class="tr-pop-pt">${esc(e.pt)}</div>${inferHtml}${e.notes ? `<div class="tr-pop-note">${esc(e.notes)}</div>` : ""}<button type="button" class="tr-mini" data-dict="${esc(e.saelthyr)}">Abrir no Dicionário</button>`
+      : `<div class="tr-pop-head">${esc(word)}</div><div class="tr-pop-pt">regra gramatical</div>${inferHtml}`;
     pop.hidden = false;
     const r = el.getBoundingClientRect(), pr = $("#panel-tradutor").getBoundingClientRect();
     const left = Math.max(4, Math.min(r.left - pr.left, pr.width - 260));
@@ -677,9 +807,14 @@
     if ($("#tr-input")) { renderChips(); update(); }
   }
 
+  function ensureIndex() { if (!PT2S) buildIndex(); }
+
   window.SaelthyrTranslator = {
-    ptToSael: (s, reg) => { if (!PT2S) buildIndex(); return ptToSael(s, reg || "cotidiano").map((l) => joinTokens(l, "sael")).join("\n"); },
-    saelToPT: (s) => { if (!PT2S) buildIndex(); return saelToPT(s).map((l) => joinTokens(l, "pt")).join("\n"); },
+    ptToSael: (s, reg) => { ensureIndex(); return ptToSael(s, reg || "cotidiano").map((l) => joinTokens(l, "sael")).join("\n"); },
+    saelToPT: (s) => { ensureIndex(); return saelToPT(s).map((l) => joinTokens(l, "pt")).join("\n"); },
+    explainPT: (s, reg) => { ensureIndex(); return ptToSael(s, reg || "cotidiano").map((l) => l.filter((o) => o.kind !== "punct").map((o) => ({ sael: o.sael || "", kind: o.kind, note: o.infer ? o.infer.note : "" }))); },
+    explainS: (s) => { ensureIndex(); return saelToPT(s).map((l) => l.filter((o) => o.pt).map((o) => ({ pt: o.pt, kind: o.kind, note: o.infer ? o.infer.note : "" }))); },
+    lemmaKeys: (w) => lemmaKeys(w),
     rebuild,
   };
 
