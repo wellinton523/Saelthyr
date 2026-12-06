@@ -31,7 +31,7 @@
     {"saelthyr": "naethrael", "pt": "nada", "category": "particulas", "notes": "composto: naeth (nunca) + thrael (coisa)"},
     {"saelthyr": "qor", "pt": "onde", "category": "particulas"},
     {"saelthyr": "va zerim", "pt": "nosso", "category": "particulas", "notes": "composto: va + zerim"},
-    {"saelthyr": "oven", "pt": "outro", "category": "particulas"},
+    {"saelthyr": "oven", "pt": "outro / outra", "category": "particulas"},
     {"saelthyr": "mynreth", "pt": "pensar", "category": "verbos"},
     {"saelthyr": "vaeseth", "pt": "deixar", "category": "verbos"},
     {"saelthyr": "aethyr", "pt": "pai", "category": "pessoas"},
