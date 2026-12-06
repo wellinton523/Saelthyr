@@ -193,6 +193,110 @@ async function run() {
   await navigate(`http://127.0.0.1:${PORT}/`);
   if (jsErrors.length) fail("erros de JS ao abrir:\\n" + jsErrors.join("\\n"));
 
+  const morph = await evalJs(`
+    const T = window.SaelthyrTranslator;
+    const U = window.SaelthyrUserWords;
+    const fails = [];
+    const ok = (c, m) => { if (!c) fails.push(m); };
+    const one = (s) => {
+      const rows = T.explainPT(s)[0] || [];
+      const w = rows.find((r) => r.kind === "word" || r.kind === "pron" || r.kind === "verb" || r.kind === "unknown") || rows[0] || {};
+      return { sael: String(w.sael || "").toLowerCase(), note: w.note || "", kind: w.kind || "" };
+    };
+    const back = (s) => {
+      const rows = T.explainS(s)[0] || [];
+      const w = rows.find((r) => r.pt) || {};
+      return { pt: String(w.pt || "").toLowerCase(), note: w.note || "" };
+    };
+    let g = one("outras");
+    ok(g.sael === "aleth" && g.note === "de: outro (plural)" && !/im$/.test(g.sael), "outras: " + JSON.stringify(g));
+    g = one("OUTRAS");
+    ok(g.sael === "aleth", "maiúsculas outras: " + g.sael);
+    g = one("aquelas");
+    ok(g.sael === "oven" && /aquele/.test(g.note) && /plural/.test(g.note) && !/im$/.test(g.sael), "aquelas: " + JSON.stringify(g));
+    g = one("aquela");
+    ok(g.sael === "oven" && !g.note, "aquela exata na barra: " + JSON.stringify(g));
+    g = one("aquele");
+    ok(g.sael === "oven" && !g.note, "aquele: " + JSON.stringify(g));
+    g = one("aquilo");
+    ok(g.sael === "oven" && !g.note, "aquilo: " + JSON.stringify(g));
+    g = one("essa");
+    ok(g.sael === "thes" && !g.note, "essa: " + JSON.stringify(g));
+    g = one("essas");
+    ok(g.sael === "thes" && /plural/.test(g.note) && !/im$/.test(g.sael), "essas: " + JSON.stringify(g));
+    g = one("esse");
+    ok(g.sael === "thes" && !g.note, "esse: " + JSON.stringify(g));
+    g = one("isso");
+    ok(g.sael === "thes" && !g.note, "isso: " + JSON.stringify(g));
+    g = one("isto");
+    ok(g.sael === "thys" && !g.note, "isto: " + JSON.stringify(g));
+    g = one("este");
+    ok(g.sael === "thys" && !g.note, "este: " + JSON.stringify(g));
+    g = one("esta");
+    ok(g.sael === "thys" && !g.note, "esta demonstrativo: " + JSON.stringify(g));
+    g = one("está");
+    ok(g.kind === "verb", "está continua verbo: " + JSON.stringify(g));
+    g = one("outro");
+    ok(g.sael === "aleth" && !g.note, "outro: " + JSON.stringify(g));
+    g = one("outra");
+    ok(g.sael === "aleth" && !g.note, "outra: " + JSON.stringify(g));
+    g = one("demônios");
+    ok(g.sael === "daemorim" && !g.note, "demônios exato: " + JSON.stringify(g));
+    g = one("demonios");
+    ok(g.sael === "daemorim", "sem acento demonios: " + g.sael);
+    g = one("lobos");
+    ok(g.sael === "vargim" && g.note === "de: lobo (plural)", "lobos: " + JSON.stringify(g));
+    g = one("lobo");
+    ok(g.sael === "varg" && !g.note, "lobo exato: " + JSON.stringify(g));
+    g = one("humanas");
+    ok(g.sael === "humrynim" && g.note === "de: humano (feminino, plural)", "humanas: " + JSON.stringify(g));
+    g = one("humana");
+    ok(g.sael === "humryn" && g.note === "de: humano (feminino)", "humana: " + JSON.stringify(g));
+    g = one("ela");
+    ok(g.sael === "ael" && !g.note, "ela pronome: " + JSON.stringify(g));
+    g = one("elas");
+    ok(g.sael === "aelim" && !g.note, "elas pronome: " + JSON.stringify(g));
+    g = one("grandes");
+    ok(g.sael === "thaur" && !/im$/.test(g.sael), "adjetivo grandes sem -im: " + JSON.stringify(g));
+    g = one("cães");
+    ok(g.sael === "canthim" && /cão/.test(g.note), "cães: " + JSON.stringify(g));
+    let s = back("daemorim");
+    ok(/demônios/.test(s.pt) && s.note === "de: demônio (plural)", "daemorim: " + JSON.stringify(s));
+    s = back("vargim");
+    ok(s.pt === "lobos" && s.note === "de: lobo (plural)", "vargim: " + JSON.stringify(s));
+    s = back("aurynim");
+    ok(/dinheiro/.test(s.pt) && !/ouro/.test(s.note), "aurynim não é plural de ouro: " + JSON.stringify(s));
+    const dup = U.checkDuplicates({ saelthyr: "zzxqmorphqqoven", pt: "outras", category: "substantivos" });
+    ok(!dup.blocked && dup.warn && dup.pt.some((e) => /outro/i.test(e.pt)), "outras avisa outro: " + (dup.pt || []).map((e) => e.pt).slice(0, 4).join(" | "));
+    const dupH = U.checkDuplicates({ saelthyr: "zzxqmorphqqhum", pt: "humanas", category: "substantivos" });
+    ok(!dupH.blocked && dupH.warn && dupH.pt.some((e) => /humano/i.test(e.pt)), "humanas avisa humano: " + (dupH.pt || []).map((e) => e.pt).slice(0, 4).join(" | "));
+    ok(T.lemmaKeys("outras").indexOf("outro") >= 0, "lema outras inclui outro");
+    ok(T.lemmaKeys("humanas").indexOf("humano") >= 0, "lema humanas inclui humano");
+    return fails;
+  `);
+  if (morph.length) fail("morfologia:\\n- " + morph.join("\\n- "));
+
+  await evalJs(`
+    document.querySelector('[data-panel="tradutor"]').click();
+    const inp = document.querySelector("#tr-input");
+    inp.value = "essa essas isto outras aquelas humanas";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    true
+  `);
+  await delay(350);
+  const shown = await evalJs(`
+    const t = document.querySelector("#tr-dst-layers").innerText;
+    document.querySelector("#tr-dst-layers").scrollIntoView({ block: "center" });
+    return t;
+  `);
+  ["thes", "thys", "aleth", "oven", "humrynim"].forEach((w) => {
+    if (!new RegExp(w, "i").test(shown)) fail("a tela não mostrou " + w + ": " + shown.slice(0, 700));
+  });
+  if (/thesim|ovenim|alethim/i.test(shown)) fail("demonstrativo ganhou -im: " + shown.slice(0, 700));
+  if (!/de: outro \(plural\)/.test(shown) || !/de: aquele/.test(shown) || !/de: humano/.test(shown)) fail("faltou a nota de forma inferida: " + shown.slice(0, 700));
+  await delay(120);
+  await shot("tradutor-flexao-demonstrativos");
+
   const unit = await evalJs(UNIT);
   if (unit.fails.length) fail("duplicatas:\\n- " + unit.fails.join("\\n- "));
   const sael = unit.chosen;

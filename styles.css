@@ -794,6 +794,9 @@ body::before {
 .tr-w-sael { font-family: var(--serif); font-size: 1.12rem; color: var(--text); }
 .tr-w-cruor { font-size: 2.3rem; line-height: 1.2; min-height: 2.6rem; white-space: nowrap; }
 .tr-w-gloss { font-size: .78rem; color: var(--text-muted); }
+.tr-w-infer { display: block; max-width: 16rem; font-size: .68rem; line-height: 1.25; color: var(--text-dim); font-style: italic; letter-spacing: .01em; }
+.tr-inline.tr-inferred { box-shadow: inset 0 -1px 0 var(--text-dim); }
+.tr-infer-sample { color: var(--text-dim); font-style: italic; }
 .tr-p { font-family: var(--serif); font-size: 1.12rem; color: var(--text-muted); align-self: flex-start; margin-left: -.7rem; padding-top: .15rem; }
 .tr-unknown { cursor: pointer; }
 .tr-unknown .tr-w-sael, .tr-unknown.tr-inline { color: var(--gold); text-decoration: underline dotted var(--gold); text-underline-offset: 4px; }
